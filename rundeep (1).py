@@ -31,7 +31,7 @@ class SmartHomeAssistant:
         print("Initializing Smart Home Assistant...")
         self._setup_performance_tracking()
 
-        # --- LLM Loading ---MMMMMM
+        # --- LLM Loading ---MMMMMMar
         # This section loads the language model from the specified file path.
         # It uses parameters optimized for a balance of speed and coherence on embedded hardware.
         print(f"Loading model from: {model_path}")
