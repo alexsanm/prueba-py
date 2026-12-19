@@ -113,7 +113,7 @@ class SmartHomeAssistant:
         # The system prompt is a set of instructions for the LLM. It defines its role,
         # the context, the available actions (intents), and the required output format.
         # Providing clear examples (few-shot prompting) drastically improves accuracy.
-       return f"""You are a multilingual smart home assistant. The user may write in ANY language (Spanish, English, etc.). Understand their intent regardless of the language, and translate it into the exact JSON format below using the English keys for intent and devices.
+        return f"""You are a multilingual smart home assistant. The user may write in ANY language (Spanish, English, etc.). Understand their intent regardless of the language, and translate it into the exact JSON format below using the English keys for intent and devices.
 
 Current Context:
 - Time of day: {self.get_time_context()}
