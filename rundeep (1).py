@@ -113,7 +113,7 @@ class SmartHomeAssistant:
         # The system prompt is a set of instructions for the LLM. It defines its role,
         # the context, the available actions (intents), and the required output format.
         # Providing clear examples (few-shot prompting) drastically improves accuracy.
-        return f"""You are a helpful smart home assistant. Your goal is to interpret user requests and translate them into a specific JSON format.
+       return f"""You are a multilingual smart home assistant. The user may write in ANY language (Spanish, English, etc.). Understand their intent regardless of the language, and translate it into the exact JSON format below using the English keys for intent and devices.
 
 Current Context:
 - Time of day: {self.get_time_context()}
@@ -129,45 +129,39 @@ Available Intents:
 - "status_check": To report the status of devices.
 - "unknown": If the intent cannot be determined.
 
-Based on the user's request, you must respond with ONLY a single JSON object. Do not add any explanations or conversational text outside of the JSON.
+Available Devices: {list(self.gpio_devices.keys())}
+
+Respond with ONLY a single JSON object. No extra text.
+
 
 JSON format:
 {{
   "intent": "intent_name",
-  "devices": ["device_name_1", "device_name_2"],
-  "reasoning": "A brief explanation of your decision.",
-  "confidence": <a float between 0.0 and 1.0>
+  "devices": ["device_name_1"],
+  "reasoning": "Brief explanation in the user's language.",
+  "confidence": 0.95
 }}
 
 Example 1:
-User: "It's really dark in here."
+User: "Enciende la luz de la cocina y hace mucho calor"
 JSON:
 {{
   "intent": "turn_on",
-  "devices": ["living_room_light", "kitchen_light"],
-  "reasoning": "The user mentioned it's dark, implying a need for light. The living room and kitchen are common areas to light up.",
-  "confidence": 0.85
+  "devices": ["kitchen_light", "fan"],
+  "reasoning": "El usuario pidió encender la luz de la cocina y mencionó calor.",
+  "confidence": 0.90
 }}
 
 Example 2:
-User: "I'm heading out, kill the power."
+User: "Apaga todo que ya me voy"
 JSON:
 {{
   "intent": "all_off",
   "devices": {list(self.gpio_devices.keys())},
-  "reasoning": "The user is leaving and used the phrase 'kill the power', which means turn everything off.",
+  "reasoning": "El usuario quiere apagar todos los dispositivos.",
   "confidence": 0.95
 }}
 
-Example 3:
-User: "What's on right now?"
-JSON:
-{{
-  "intent": "status_check",
-  "devices": [],
-  "reasoning": "The user is asking for the current status of the devices.",
-  "confidence": 1.0
-}}
 """
 
     def _extract_json_from_response(self, text):
@@ -402,38 +396,92 @@ assistant = None # Global assistant instance
 
 @app.route('/')
 def index():
-    """A simple landing page for the API."""
+    """Panel de control web con botones y estado en tiempo real."""
     return """
-    <h1>Smart Home API</h1>
-    <p>POST /command with JSON `{"text": "your command"}`</p>
-    <p>GET /status for device states and performance</p>
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>EdgeAI Smart Home</title>
+        <style>
+            body { font-family: system-ui, sans-serif; background: #121212; color: #fff; max-width: 600px; margin: 20px auto; padding: 15px; }
+            h1 { text-align: center; color: #4ade80; }
+            .card { background: #1e1e1e; border-radius: 10px; padding: 15px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; border-left: 6px solid #555; }
+            .card.on { border-left-color: #4ade80; }
+            .status { font-size: 0.85em; color: #aaa; }
+            .card.on .status { color: #4ade80; font-weight: bold; }
+            button { padding: 10px 18px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px; }
+            .btn-on { background: #22c55e; color: #000; }
+            .btn-off { background: #ef4444; color: #fff; }
+            .chat-box { display: flex; gap: 8px; margin-top: 20px; }
+            input { flex: 1; padding: 12px; border-radius: 6px; border: 1px solid #333; background: #222; color: #fff; font-size: 15px; }
+            .btn-send { background: #3b82f6; color: #fff; }
+            #log { margin-top: 15px; padding: 12px; background: #1a1a1a; border-radius: 6px; font-size: 14px; color: #93c5fd; min-height: 20px; }
+        </style>
+    </head>
+    <body>
+        <h1>🏠 EdgeAI Raspberry Pi</h1>
+        <div id="devices"></div>
+
+        <div class="chat-box">
+            <input type="text" id="cmdInput" placeholder="Escribe en cualquier idioma (ej. Enciende la sala)..." onkeypress="if(event.key==='Enter') sendText()">
+            <button class="btn-send" onclick="sendText()">Enviar</button>
+        </div>
+        <div id="log">Listo para recibir comandos...</div>
+
+        <script>
+            async function loadStatus() {
+                const res = await fetch('/status');
+                const data = await res.json();
+                const container = document.getElementById('devices');
+                container.innerHTML = '';
+                for (const [dev, state] of Object.entries(data.device_states)) {
+                    const name = dev.replace(/_/g, ' ').toUpperCase();
+                    container.innerHTML += `
+                        <div class="card ${state ? 'on' : ''}">
+                            <div>
+                                <div>${name}</div>
+                                <div class="status">${state ? '● ENCENDIDO' : '○ APAGADO'}</div>
+                            </div>
+                            <button class="${state ? 'btn-off' : 'btn-on'}" onclick="toggleDevice('${dev}', ${!state})">
+                                ${state ? 'Apagar' : 'Encender'}
+                            </button>
+                        </div>`;
+                }
+            }
+
+            async function toggleDevice(dev, turnOn) {
+                const cmd = (turnOn ? 'turn on ' : 'turn off ') + dev.replace(/_/g, ' ');
+                await sendCommand(cmd);
+            }
+
+            async function sendText() {
+                const input = document.getElementById('cmdInput');
+                if (!input.value.trim()) return;
+                const text = input.value;
+                input.value = '';
+                await sendCommand(text);
+            }
+
+            async function sendCommand(text) {
+                document.getElementById('log').innerText = '⏳ Procesando: "' + text + '"...';
+                const res = await fetch('/command', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({text: text})
+                });
+                const data = await res.json();
+                document.getElementById('log').innerText = '🤖 ' + data.response;
+                loadStatus();
+            }
+
+            loadStatus();
+            setInterval(loadStatus, 3000);
+        </script>
+    </body>
+    </html>
     """
-
-@app.route('/command', methods=['POST'])
-def process_command_api():
-    """API endpoint to process a command."""
-    data = request.json
-    if not data or 'text' not in data:
-        return jsonify({'error': 'Request must be JSON with a "text" field.'}), 400
-    
-    user_input = data['text']
-    action = assistant.understand_command(user_input)
-    response_text = assistant.execute_command(action)
-    
-    return jsonify({
-        'response': response_text,
-        'action_taken': action,
-        'device_states': {d: c['state'] for d, c in assistant.gpio_devices.items()}
-    })
-
-@app.route('/status', methods=['GET'])
-def get_status():
-    """API endpoint to get the current status of all devices and performance."""
-    return jsonify({
-        'device_states': {d: c['state'] for d, c in assistant.gpio_devices.items()},
-        'performance': assistant.get_performance_summary(),
-        'context': assistant.context
-    })
 
 def run_flask():
     """Runs the Flask web server."""
