@@ -391,8 +391,8 @@ JSON:
 
 # --- Flask API ---
 # This section sets up a simple web server to expose the assistant's functionality.
-app = Flask(__name__)
-assistant = None # Global assistant instance
+##app = Flask(__name__)
+##assistant = None # Global assistant instance
 
 @app.route('/')
 def index():
